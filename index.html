@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#10090b" />
+    <link rel="icon" href="/keris.svg" type="image/svg+xml" />
+    <title>TAMING SARI: CINDER OF LEDANG</title>
+  </head>
+  <body>
+    <canvas id="arena" aria-label="Taming Sari, Cinder of Ledang. Move or attack to begin."></canvas>
+    <div class="vignette"></div>
+    <div id="damage"></div>
+    <main id="hud">
+      <div id="vitals">
+        <img src="/keris.svg" alt="" draggable="false" />
+        <div class="tracks">
+          <div class="meter" title="Health"><i id="health"></i></div>
+          <div class="meter" title="Stamina"><i id="stamina"></i></div>
+          <div class="meter" title="Keris Spirit"><i id="spirit"></i></div>
+        </div>
+        <span id="ready">Keris Spirit ready</span>
+      </div>
+      <nav>
+        <button id="sound" class="round" aria-label="Mute audio" title="Mute audio (M)">
+          <svg viewBox="0 0 24 24">
+            <path d="M3 9H7L12.5 4.5V19.5L7 15H3Z" fill="currentColor" />
+            <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.65">
+              <path id="waves" d="M16 8Q19.8 12 16 16M19 5Q25.4 12 19 19" />
+              <path id="mute" d="M16 9L22 15 M16 15L22 9" />
+            </g>
+          </svg>
+        </button>
+        <button id="pause" class="round" aria-label="Pause game" title="Pause (Esc)">
+          <svg viewBox="0 0 24 24">
+            <path fill="currentColor" d="M6.4 5H10V19H6.4ZM14 5H17.6V19H14Z" />
+          </svg>
+        </button>
+      </nav>
+      <div id="feedback"></div>
+      <section id="enemy">
+        <div id="phase"></div>
+        <div class="name"><b></b>Maharaja Gergasi<b></b></div>
+        <div class="title">The Cinder Warden of Gunung Ledang</div>
+        <div id="blood">
+          <svg viewBox="0 0 74 40">
+            <defs>
+              <linearGradient id="gold" x2="0" y2="1">
+                <stop stop-color="#916437" />
+                <stop offset=".48" stop-color="#ffe097" />
+                <stop offset="1" stop-color="#996228" />
+              </linearGradient>
+              <g id="end" fill="url(#gold)">
+                <path
+                  d="M0 20L14 17 32 1 45 13H74L46 15 33 6 23 16 15 20 23 24 33 34 46 25 74 27H45L32 39 14 23Z M6 13Q18 15 23 5Q21 15 6 13M6 27Q18 25 23 35Q21 25 6 27"
+                />
+                <path d="M21 20L33 9 47 20 33 31Z" />
+                <path fill="#290e09" d="M25 20L33 12 42 20 33 28Z" />
+                <path d="M28 20L33 15 38 20 33 25Z" />
+              </g>
+            </defs>
+            <use href="#end" />
+          </svg>
+          <div class="meter"><i id="boss-hp"></i></div>
+          <svg viewBox="0 0 74 40"><use href="#end" /></svg>
+        </div>
+        <div id="posture"><i></i></div>
+      </section>
+      <div id="legend">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+        <span><em class="mouse left"></em> Slash</span>
+        <span><em class="mouse right"></em> Parry</span>
+        <span><kbd>Shift</kbd> Dodge</span>
+        <span><kbd>Q</kbd><small>/</small><kbd>E</kbd> Keris Spirit</span>
+      </div>
+      <div id="touch">
+        <div id="stick"><i></i></div>
+        <button data-move="parry">Parry</button><button data-move="roll">Dodge</button>
+        <button data-move="ultimate">Spirit</button><button data-move="slash">Slash</button>
+      </div>
+    </main>
+    <section id="overlay" hidden>
+      <div class="panel">
+        <img src="/keris.svg" width="88" height="88" alt="" />
+        <div class="title">Taming Sari • Cinder of Ledang</div>
+        <h1></h1>
+        <p></p>
+        <button id="continue"></button>
+        <button id="restart">Restart duel</button>
+      </div>
+    </section>
+    <div id="loading">
+      <img src="/keris.svg" width="88" height="88" alt="" />
+      <div>Taming Sari</div>
+      <small>Cinder of Ledang</small>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
