@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "tsx --test scripts/duel.test.mjs",
+    "test": "tsx --test scripts/*.test.mjs",
     "portable": "node scripts/portable.mjs"
   },
   "dependencies": {

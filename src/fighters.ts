@@ -924,6 +924,8 @@ export type Pose =
   | 'slash'
   | 'roll'
   | 'parry'
+  | 'balas'
+  | 'mend'
   | 'ultimate'
   | 'hurt'
   | 'dead'
@@ -1089,6 +1091,35 @@ export class Fighter {
         az = 1.34
         power = arc(t) * 4
       }
+    } else if (pose === 'balas') {
+      // Drop under the mace, then uncoil into a rising diagonal cut.
+      const draw = ease(t / 0.23)
+      const cut = ease((t - hit + 0.2) / 0.4)
+      const finish = ease((t - 0.65) / 0.35)
+      const sweep = draw - 2 * cut + finish
+      twist = -1.18 * sweep
+      bend = 0.53 * (draw - cut)
+      lean = -0.27 * arc(t)
+      lift = -0.28 * (draw - cut) + 0.12 * (cut - finish)
+      ax = -1.48 + sweep * 0.92
+      az = 0.36 + sweep * 0.48
+      el = -0.22 - 0.52 * Math.abs(sweep)
+      dx = -0.91 * sweep
+      dy = -0.86 * sweep + 0.13
+      dz = 1.12 - 0.79 * Math.abs(sweep)
+      power = 5 * arc(t)
+    } else if (pose === 'mend') {
+      const bow = arc(t)
+      lift = -0.17 * bow
+      bend = 0.31 * bow
+      twist = -0.34 * bow
+      ax = -0.21
+      az = -0.52
+      el = -1.87
+      dx = 0
+      dy = 1
+      dz = 0.08
+      power = 2 * bow
     } else if (pose === 'roll') {
       const spin = ease(t)
       body.rotation.x = spin * tau

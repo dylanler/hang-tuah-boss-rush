@@ -43,7 +43,8 @@ export function metal(color: number, metallic = 0.57, roughness = 0.43, rim = tr
       s.fragmentShader = s.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
-      float fr=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
+      vec3 eye=vViewPosition/max(length(vViewPosition),.0001);
+      float fr=pow(clamp(1.-dot(normal,eye),0.,1.),3.);
       vec3 key=vec3(1.,.45,.13)*(.08+clamp(dot(normal,normalize(vec3(-.8,.5,.1))),0.,1.)*1.65);
       outgoingLight+=fr*(key+vec3(.15,.21,.37)*max(0.,normal.x));
       #include <opaque_fragment>`,

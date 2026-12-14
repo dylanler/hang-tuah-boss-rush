@@ -7,6 +7,10 @@ export type Signal =
   | 'hit'
   | 'slash'
   | 'parry'
+  | 'beat'
+  | 'draw'
+  | 'balas'
+  | 'mend'
   | 'dodge'
   | 'damaged'
   | 'warn'
@@ -29,6 +33,13 @@ export type Hazard = {
   hit: boolean
 }
 export const insideRune = (x: number, z: number) => z <= 1.35 && z >= Math.abs(x) * Math.sqrt(3) - 2.7
+export const blows = {
+  slam: { reach: 3.66, cosine: 0.48, damage: 24 },
+  sweep: { reach: 4.06, cosine: -0.52, damage: 17 },
+}
+export const guardTime = 0.258
+export const counterTime = 0.64
+export const mendCost = 25
 
 class Actor implements Motion {
   angle = 0
@@ -44,6 +55,9 @@ class Actor implements Motion {
   duration = 0
   elapsed = 0
   fired = false
+  get untilHit() {
+    return this.duration * this.hit - this.elapsed
+  }
   constructor(public pos: Vector3) {}
   play(pose: Pose, duration: number, hit = 0) {
     Object.assign(this, { pose, duration, hit, t: 0, elapsed: 0, fired: false })
@@ -74,6 +88,9 @@ export class Duel {
   immunity = 0
   pursuing = 0
   attackIndex = 0
+  counter = 0
+  parries = 0
+  counters = 0
   comboExpiry = 0
   recovery = 0
   endTime = 0
@@ -86,6 +103,20 @@ export class Duel {
   get distance() {
     return this.enemy.pos.distanceTo(this.player.pos)
   }
+  get incoming() {
+    const b = this.enemy
+    if (b.untilHit <= 0 || this.state !== 'fighting') return
+    if (b.pose === 'slam' || b.pose === 'sweep') return b.pose
+  }
+  get canMend() {
+    return this.counter > 0 && this.spirit >= mendCost && this.player.hp < 100
+  }
+  inSector(mode: keyof typeof blows) {
+    const { reach, cosine } = blows[mode]
+    const { angle } = this.enemy
+    const alignment = -Math.sin(angle) * this.axis.x - Math.cos(angle) * this.axis.z
+    return this.distance < reach && alignment > cosine
+  }
   constructor(public signal: (kind: Signal, pos: Vector3) => void) {
     this.face()
   }
@@ -93,7 +124,7 @@ export class Duel {
     this.axis.subVectors(this.enemy.pos, this.player.pos).normalize()
     this.player.angle = Math.atan2(this.axis.x, this.axis.z)
     const b = this.enemy
-    if (b.pose === 'idle' || b.pose === 'rage' || (b.t < b.hit - 0.17 && b.pose !== 'runes'))
+    if (b.pose === 'idle' || b.pose === 'rage' || (this.incoming && b.untilHit > guardTime))
       b.angle = Math.atan2(-this.axis.x, -this.axis.z)
   }
   start() {
@@ -102,17 +133,45 @@ export class Duel {
   input(action: Action) {
     this.start()
     if (this.state !== 'fighting') return
+    // A second parry must be a conscious choice after the clash.
+    if (action === 'parry' && this.player.pose === 'parry' && !this.counter) return
     this.queued = { action, life: action === 'slash' ? 0.29 : 0.17 }
   }
   act(action: Action) {
     const p = this.player
+    if (this.counter > 0 && (action === 'slash' || action === 'parry')) {
+      this.queued = undefined
+      if (action === 'parry' && !this.canMend) return
+      this.counter = 0
+      this.comboExpiry = 0
+      if (action === 'slash') {
+        this.knockback.setScalar(0)
+        p.play('balas', 0.53, 0.41)
+        this.signal('draw', p.pos)
+      } else {
+        this.spirit -= mendCost
+        p.hp = Math.min(100, p.hp + 12)
+        p.play('mend', 0.49)
+        this.signal('mend', p.pos)
+      }
+      return
+    }
     const cancel = p.pose === 'slash' && action !== 'slash' && p.t > 0.36
-    if (p.pose !== 'idle' && !cancel) return
+    if (p.pose !== 'idle' && !cancel && !this.counter) return
+    // Accept a guard just before the gold flash on the first active frame.
+    if (
+      action === 'parry' &&
+      this.incoming &&
+      this.enemy.untilHit > guardTime &&
+      this.enemy.untilHit <= guardTime + 0.05
+    )
+      return
     this.queued = undefined
     const cost = { slash: 13, parry: 8, roll: 22, ultimate: 0 }[action]
     if (action === 'ultimate' && this.enemy.pose === 'rage') return
     if (action === 'ultimate' && this.spirit < 100) return this.signal('empty', p.pos)
     if (this.stamina < cost) return this.signal('tired', p.pos)
+    this.counter = 0
     this.stamina -= cost
     this.exhausted = 0.38
     if (action === 'slash') {
@@ -138,16 +197,21 @@ export class Duel {
   hurt(damage: number, blockable: boolean, source: Vector3) {
     const { player: p, enemy: b } = this
     if (this.immunity > 0 || this.state !== 'fighting') return
-    if (blockable && p.pose === 'parry' && p.elapsed <= 0.258) {
+    // Test at the instant of contact, not at the end of its simulation substep.
+    if (blockable && p.pose === 'parry' && p.elapsed + b.untilHit <= guardTime) {
       this.freeze = 0.079
       this.slow = 0.47
+      this.parries++
+      this.counter = counterTime
+      this.knockback.copy(this.axis).multiplyScalar(-5.5)
       this.signal('parry', p.pos.clone().lerp(b.pos, 0.32))
       this.spirit = Math.min(100, this.spirit + 33)
       this.stamina = Math.min(100, this.stamina + 28)
-      this.immunity = 0.53
+      this.immunity = counterTime
       this.strike(1.6, 47, true)
       return
     }
+    this.counter = 0
     this.signal('damaged', p.pos)
     p.hp = Math.max(0, p.hp - damage)
     this.knockback.subVectors(p.pos, source).normalize().multiplyScalar(5)
@@ -162,12 +226,15 @@ export class Duel {
     if (this.state !== 'fighting' || b.pose === 'rage') return
     b.hp = Math.max(0, b.hp - damage * (b.pose === 'stagger' ? 1.6 : 1))
     if (!parried) {
-      this.freeze = damage >= 4 ? 0.084 : 0.047
-      this.signal('hit', b.pos.clone().lerp(this.player.pos, 0.29))
+      const counter = this.player.pose === 'balas'
+      if (counter) this.counters++
+      this.freeze = counter ? 0.106 : damage >= 4 ? 0.084 : 0.047
+      this.signal(counter ? 'balas' : 'hit', b.pos.clone().lerp(this.player.pos, 0.29))
     }
     if (!b.hp) return this.finish('victory', b)
     if (b.hp <= 50 && b.phase === 1) {
       b.hp = 50
+      this.counter = 0
       b.phase = 2
       b.play('rage', 2.12, 0.65)
       this.hazards = []
@@ -177,17 +244,20 @@ export class Duel {
     } else if (b.pose !== 'stagger') {
       this.posture = Math.min(100, this.posture + pressure)
       if (this.posture >= 100) {
+        this.hazards = this.hazards.filter((h) => h.kind !== 'triangle')
         this.signal('stagger', b.pos)
         b.play('stagger', 2.21)
         this.recovery = 0.38
       } else if (parried) {
-        b.play('hurt', 0.78)
+        b.play('hurt', 0.92)
         this.recovery = 0.45
       }
     }
   }
   finish(state: 'victory' | 'defeat', actor: Actor) {
     this.state = state
+    this.counter = 0
+    this.queued = undefined
     actor.play('dead', 1.19)
     this.hazards = []
     this.signal(state, actor.pos)
@@ -209,7 +279,13 @@ export class Duel {
         const origin = this.player.pos
           .clone()
           .add(vec(-this.axis.z, this.axis.x).multiplyScalar(i * 3.46))
-        this.hazards.push({ kind: 'triangle', origin, duration: length * b.hit, life: 0, hit: false })
+        this.hazards.push({
+          kind: 'triangle',
+          origin,
+          duration: length * b.hit,
+          life: 0,
+          hit: false,
+        })
       }
     }
   }
@@ -261,6 +337,7 @@ export class Duel {
   step(dt: number) {
     const { player: p, enemy: b, axis } = this
     const recovering = b.pose === 'stagger'
+    const before = b.untilHit
     p.tick(dt)
     b.tick(dt)
     if (recovering && b.pose === 'idle') this.posture = 0
@@ -269,6 +346,8 @@ export class Duel {
       return
     }
     this.immunity -= dt
+    this.counter = Math.max(0, this.counter - dt)
+    if (this.incoming && before > guardTime && b.untilHit <= guardTime) this.signal('beat', b.pos)
     this.exhausted -= dt
     this.recovery -= dt
     if (this.queued) {
@@ -286,7 +365,13 @@ export class Duel {
     if (p.pose === 'roll') p.pos.addScaledVector(this.roll, dt * 9 * Math.sin(p.t * Math.PI))
     p.pos.addScaledVector(this.knockback, dt)
     this.knockback.multiplyScalar(Math.exp(-dt * 7))
-    if (p.pose === 'slash' || p.pose === 'ultimate') {
+    if (p.pose === 'balas') {
+      if (this.distance > 1.68 && p.t < p.hit) p.pos.addScaledVector(axis, dt * 12)
+      if (p.impact && this.distance < 3.05) {
+        this.strike(7, 32)
+        if (this.state !== 'fighting') return
+      }
+    } else if (p.pose === 'slash' || p.pose === 'ultimate') {
       const ultimate = p.pose === 'ultimate'
       if (this.distance > 1.68 && p.t < p.hit) p.pos.addScaledVector(axis, dt * (ultimate ? 11.6 : 3.47))
       if (p.impact && this.distance < (ultimate ? 5.83 : 2.68) && b.pose !== 'rage') {
@@ -313,17 +398,16 @@ export class Duel {
       this.signal('slam', b.pos)
       this.wave()
     } else if (b.pose === 'slam' || b.pose === 'sweep' || b.pose === 'runes') {
-      if (b.t < b.hit && b.t > b.hit - 0.16 && gap > 1.94 && b.pose !== 'runes') {
+      // Stop tracking AND travelling when the sector turns gold.
+      if (b.untilHit > guardTime && b.untilHit < guardTime + 0.24 && gap > 1.94 && b.pose !== 'runes') {
         b.pos.addScaledVector(vec(Math.sin(b.angle), Math.cos(b.angle)), dt * 2.97)
       }
       if (b.impact) {
         this.recovery = b.phase === 1 ? 1.17 : 0.95
         if (b.pose !== 'runes') {
-          const slam = b.pose === 'slam',
-            front = vec(Math.sin(b.angle), Math.cos(b.angle))
+          const front = vec(Math.sin(b.angle), Math.cos(b.angle))
           this.signal(b.pose, b.pos.clone().addScaledVector(front, 2.26))
-          if (gap < (slam ? 3.66 : 4.06) && -front.dot(axis) > (slam ? 0.48 : -0.52))
-            this.hurt(slam ? 24 : 17, true, b.pos)
+          if (this.inSector(b.pose)) this.hurt(blows[b.pose].damage, true, b.pos)
           if (b.phase === 2 && b.pose === 'sweep') this.wave()
         }
       }

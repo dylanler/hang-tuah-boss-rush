@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { clamp, PI, random, tau, shape, surface, v } from './art'
-import type { Duel, Hazard, Signal } from './duel'
+import { blows, guardTime, type Duel, type Hazard, type Signal } from './duel'
 
 const vertexShader = `
  varying vec2 xy;
@@ -8,8 +8,85 @@ const vertexShader = `
    xy=uv;
    gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
  }`
-const blend = { transparent: true, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }
+const blend = {
+  transparent: true,
+  blending: T.AdditiveBlending,
+  depthWrite: false,
+  side: T.DoubleSide,
+}
+const polar = `
+  float angleOf(vec2 p) {
+    return atan(p.y, abs(p.x) < .000001 ? .000001 : p.x);
+  }`
+// The outer songket border is the damage boundary. The inner band catches
+// up to it on impact, even during hit stop and slow motion.
+function sector() {
+  return new T.Mesh(
+    new T.PlaneGeometry(2, 2).rotateX(-PI / 2),
+    new T.ShaderMaterial({
+      ...blend,
+      vertexShader,
+      uniforms: { arc: { value: 0 }, progress: { value: 0 }, locked: { value: 0 } },
+      fragmentShader: `
+        ${polar}
+        varying vec2 xy;
+        uniform float arc, progress, locked;
+        void main() {
+          vec2 p = (xy-.5)*vec2(2.,-2.);
+          float r = length(p);
+          float a = abs(angleOf(p.yx));
+          if (r>1. || a>arc) discard;
+          float edge = min(1.-r, (arc-a)*r);
+          float thread = abs(fract(a/max(arc,.001)*ceil(arc*7.)+.5)-.5);
+          float diamonds = abs(thread+abs(r-.925)*6.5-.34);
+          float motif = 1.-smoothstep(.03,.12,diamonds);
+          float band = exp(-abs(r-progress)*48.);
+          float hem = exp(-edge*95.)+.42*exp(-abs(edge-.031)*160.);
+          vec3 ink = mix(vec3(3.4,.22,.022),vec3(3.6,2.27,.42),locked);
+          float strength = .055 + .061*progress + .16*motif + .54*band + .81*hem;
+          gl_FragColor = vec4(ink,strength*smoothstep(.08,.28,r));
+        }`,
+    }),
+  )
+}
+
+// Eight folded petals open at the point of contact, facing the camera.
+function blossom() {
+  return new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      ...blend,
+      uniforms: { age: { value: 1 }, dye: { value: new T.Color() } },
+      vertexShader: `
+        varying vec2 p;
+        uniform float age;
+        void main() {
+          p = position.xy;
+          vec4 center = modelViewMatrix*vec4(0.,0.,0.,1.);
+          center.xy += p*(.48+1.19*(1.-pow(clamp(1.-age,0.,1.),3.)));
+          gl_Position = projectionMatrix*center;
+        }`,
+      fragmentShader: `
+        ${polar}
+        varying vec2 p;
+        uniform float age;
+        uniform vec3 dye;
+        void main() {
+          float r=length(p);
+          float a=angleOf(p)+age*.24;
+          float fold=abs(fract(a*1.27324+.5)-.5);
+          float petal=abs(r-.56)+fold*.74;
+          float filigree=exp(-abs(petal-.27)*58.)+.62*exp(-abs(petal-.19)*74.);
+          float rings=exp(-abs(r-.39)*102.)+exp(-abs(r-.71)*89.);
+          float ray=exp(-abs(p.y)*85.)*(1.-smoothstep(.0,1.,r));
+          float flash=exp(-r*4.)+ray+exp(-fold*25.)*(1.-smoothstep(.25,1.,r));
+          gl_FragColor=vec4(dye, (1.-age)*(.41*filigree+.28*rings+flash*(1.-age)));
+        }`,
+    }),
+  )
+}
 const fireShader = `
+ ${polar}
  varying vec2 xy;
  uniform float time, progress;
  uniform bool wave;
@@ -17,7 +94,7 @@ const fireShader = `
    vec2 p=(xy-.5)*vec2(6.,-6.);
    float dist=max(p.y-1.35,abs(p.x)*.8660254-p.y*.5-1.35);
    float pulse=.66+.23*sin(time*17.);
-   float a=atan(p.y,p.x);
+   float a=angleOf(p);
    float flame=sin(a*33.+time*5.)*.4+sin(a*91.-time*8.)*.3+sin(p.x*21.+p.y*9.-time*3.)*.24;
    float line=abs(dist+.046);
    float fl=0.;
@@ -46,13 +123,15 @@ function ribbon(scene: T.Scene, golden: boolean) {
     fragmentShader: `
     varying vec2 xy;uniform float intensity;uniform bool golden;
     void main(){
-      float fade=pow(xy.x,.72)*smoothstep(1.,.89,xy.x)*intensity;
-      float d=abs(xy.y-.81);
-      float strands=pow(.5+.5*cos(81.*xy.y-4.*xy.x),5.);
+      // MSAA interpolates at pixel centers that can lie outside the ribbon.
+      vec2 uv=clamp(xy,0.,1.);
+      float fade=pow(uv.x,.72)*(1.-smoothstep(.89,1.,uv.x))*intensity;
+      float d=abs(uv.y-.81);
+      float strands=pow(clamp(.5+.5*cos(81.*uv.y-4.*uv.x),0.,1.),5.);
       float glow=.83*exp(-d*6.)+.25*exp(-d*1.81)+.14*strands;
       vec3 c=golden?vec3(3.1,1.47,.083):vec3(3.8,.217,.009);
       c+=vec3(2.1,2.7,1.24)*exp(-d*57.);
-      gl_FragColor=vec4(c,fade*glow*smoothstep(0.,.29,xy.y));
+      gl_FragColor=vec4(c,fade*glow*smoothstep(0.,.29,uv.y));
     }`,
   })
   const mesh = shape(
@@ -128,10 +207,12 @@ export class Effects {
   shake = 0
   pain = 0
   flare = new T.PointLight(0xffb642, 0, 7)
+  sector = sector()
+  blossom = blossom()
   trails: ReturnType<typeof ribbon>[]
   constructor(readonly scene: T.Scene) {
     this.sparks = new BurstPool(scene)
-    scene.add(this.flare)
+    scene.add(this.flare, this.sector, this.blossom)
     this.trails = [ribbon(scene, true), ribbon(scene, false)]
   }
   trigger(kind: Signal, p: T.Vector3) {
@@ -141,12 +222,19 @@ export class Effects {
       power = 4,
       bump = 0
     switch (kind) {
+      case 'balas':
+      case 'mend':
       case 'parry':
         gold = true
-        n = 169
-        power = 8
-        point.y = 1.4
-        bump = 0.15
+        n = kind === 'mend' ? 28 : 169
+        power = kind === 'mend' ? 2 : 8
+        point.y = kind === 'mend' ? 0.95 : 1.4
+        bump = kind === 'mend' ? 0 : 0.12
+        this.blossom.position.copy(point)
+        this.blossom.material.uniforms.age.value = 0
+        this.blossom.material.uniforms.dye.value
+          .set(kind === 'mend' ? 0x68ffc9 : kind === 'balas' ? 0xffe5ac : 0xffc452)
+          .multiplyScalar(3.4)
         break
       case 'hit':
         gold = true
@@ -195,7 +283,7 @@ export class Effects {
     this.shake = Math.max(bump, this.shake)
     if (!n) return
     this.sparks.create(point, gold, n, power)
-    this.flare.color.set(gold ? 0xffb242 : 0xff3512)
+    this.flare.color.set(kind === 'mend' ? 0x3affbb : gold ? 0xffb242 : 0xff3512)
     this.flare.position.copy(point)
     this.flare.position.y += 0.42
     this.flare.intensity = gold ? 17 : 33
@@ -206,6 +294,22 @@ export class Effects {
     this.flare.intensity *= Math.exp(-dt * 11)
     this.sparks.step(dt)
     const { player, enemy, hazards } = game
+    const age = this.blossom.material.uniforms.age
+    age.value = Math.min(1, age.value + dt * 2.65)
+    this.blossom.visible = age.value < 1
+    const incoming = game.incoming
+    this.sector.visible = !!incoming
+    if (incoming) {
+      const blow = blows[incoming]
+      this.sector.position.copy(enemy.pos)
+      this.sector.position.y = 0.047
+      this.sector.rotation.y = enemy.angle
+      this.sector.scale.setScalar(blow.reach)
+      const uniforms = this.sector.material.uniforms
+      uniforms.arc.value = Math.acos(blow.cosine)
+      uniforms.progress.value = enemy.t / enemy.hit
+      uniforms.locked.value = Number(enemy.untilHit <= guardTime)
+    }
     for (const [hazard, mesh] of this.zones) {
       if (!hazards.includes(hazard)) {
         this.scene.remove(mesh)
@@ -252,14 +356,16 @@ export class Effects {
     ;[player, enemy].forEach((actor, i) => {
       const { mesh, mat } = this.trails[i],
         { t, hit, pose, combo } = actor
-      const ult = pose === 'ultimate',
+      const balas = pose === 'balas',
+        ult = pose === 'ultimate',
         vertical = pose === 'slam' || (!i && combo === 2 && !ult)
       const f = (t - hit) / (ult ? 0.66 : i ? 0.32 : 0.58) + 0.5
-      mesh.visible = (pose === 'slash' || ult || pose === 'slam' || pose === 'sweep') && f > 0 && f < 1
+      mesh.visible =
+        (pose === 'slash' || balas || ult || pose === 'slam' || pose === 'sweep') && f > 0 && f < 1
       if (!mesh.visible) return
       mesh.position.copy(actor.pos)
       mesh.rotation.y = actor.angle
-      mat.uniforms.intensity.value = Math.sin(f * PI) ** 0.51 * (ult ? 1.46 : 0.89)
+      mat.uniforms.intensity.value = Math.sin(f * PI) ** 0.51 * (ult || balas ? 1.46 : 0.89)
       const pos = mesh.geometry.attributes.position
       for (let j = 0; j < pos.count; j++) {
         const u = (j % 55) / 54,
@@ -268,7 +374,11 @@ export class Effects {
         const a =
           (i || combo === 1 ? -1 : 1) * ((f - 0.51) * 4.34 + (u - 0.55) * 2.55) * (ult ? 1.94 : 1)
         const y = ult ? 1.02 + 0.25 * Math.sin(a) : i ? 1.32 : 1.17 + 0.41 * Math.sin(a)
-        if (vertical) {
+        if (balas) {
+          const arc = (f - 0.48) * 3.6 + (u - 0.52) * 2.25
+          const sweep = r * Math.sin(arc)
+          pos.setXYZ(j, sweep * 0.72, Math.max(0.04, 1.23 + sweep * 0.69), r * Math.cos(arc))
+        } else if (vertical) {
           const angle = (f - 0.57) * 3.91 + (u - 0.49) * 2.13
           pos.setXYZ(
             j,

@@ -366,12 +366,62 @@ kbd:last-of-type,
 #feedback {
   position: absolute;
   left: 50%;
-  top: 13%;
+  top: 5%;
   transform: translateX(-50%);
   text-align: center;
-  color: #ffdf97;
-  font-size: clamp(15px, 2vh, 25px);
+  color: #ffdf92;
+  font-size: clamp(17px, 2.4vh, 28px);
   white-space: nowrap;
+  padding: 0.5em 2em;
+  background: linear-gradient(90deg, transparent, #160909a6 22% 78%, transparent);
+}
+#feedback.wind,
+#feedback.fire {
+  color: #ffa278;
+}
+#response {
+  font: 500 clamp(11px, 1.42vh, 16px)/1.5 'IBM Plex Sans', sans-serif;
+  color: var(--ivory);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  white-space: pre;
+}
+.gold #response {
+  color: #fff5b2;
+  text-shadow: 0 1px 4px #000, 0 0 8px #ffa015;
+}
+#timing {
+  position: relative;
+  margin: 0.32em auto 0;
+  width: 8em;
+  height: 2px;
+  background: #f7b4683d;
+}
+#timing:before,
+#timing:after {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  top: -1.5px;
+  left: -7px;
+  transform: rotate(45deg);
+  background: currentColor;
+}
+#timing:after {
+  left: auto;
+  right: -7px;
+}
+#timing i {
+  display: block;
+  height: 100%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+}
+#feedback:not([class]) #timing,
+#feedback[class=''] #timing,
+#feedback:has(#call:empty) {
+  display: none;
 }
 #overlay,
 #loading {
@@ -514,6 +564,11 @@ h1 {
   #touch [data-move='slash'] {
     background: #6f1b10a1;
   }
+  #touch button.lit {
+    background: #70441bde;
+    border-color: #ffe18b;
+    box-shadow: inset 0 0 12px #ffbd5499, 0 0 14px #ffbe46aa;
+  }
   #enemy {
     width: 51vw;
     bottom: 24px;
@@ -565,8 +620,13 @@ h1 {
     height: 8px;
   }
   #feedback {
-    top: 6%;
-    font-size: 12px;
+    top: 2%;
+    font-size: 14px;
+    padding: 0.2em 1em 0.42em;
+  }
+  #response {
+    font-size: 10px;
+    letter-spacing: 0.08em;
   }
   .panel img {
     display: none;
@@ -617,10 +677,27 @@ h1 {
     --size: 58px;
   }
   #feedback {
+    top: max(80px, 10vh);
     white-space: normal;
     width: 88vw;
+    padding-inline: 0;
   }
   .tracks {
     width: 32vw;
+  }
+}
+@media (max-height: 420px) {
+  .panel {
+    max-height: 100dvh;
+    overflow: auto;
+    touch-action: pan-y;
+    padding: 12px;
+  }
+  #enemy .title {
+    font-size: 8px;
+    letter-spacing: 0.1em;
+  }
+  #restart {
+    margin-top: 12px;
   }
 }

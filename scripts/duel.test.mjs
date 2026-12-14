@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Duel, insideRune } from '../src/duel.ts'
+import { Duel, blows, counterTime, guardTime, insideRune } from '../src/duel.ts'
 
 function fight() {
   const events = []
@@ -47,6 +47,105 @@ test('rolling through a sweep uses stamina and protects for a limited duration',
   assert.ok(d.stamina < 100 && d.immunity > 0)
   d.update(0.32)
   assert.ok(d.immunity < 0)
+})
+
+function windUp(beforeImpact, index = 0) {
+  const { duel, events } = fight()
+  duel.attackIndex = index
+  duel.update(0.02)
+  duel.update(duel.enemy.untilHit - beforeImpact)
+  return { duel, events }
+}
+
+test('each marked sector locks its direction and reach on the single gold beat', () => {
+  for (const index of [0, 1]) {
+    const { duel: d, events } = windUp(guardTime - 0.01, index)
+    const mode = d.incoming
+    const { angle, pos } = d.enemy
+    const origin = pos.clone()
+    const { reach, cosine } = blows[mode]
+    for (const [r, offset, danger] of [
+      [reach - 0.01, 0, true],
+      [reach + 0.01, 0, false],
+      [2, Math.acos(cosine) - 0.01, true],
+      [2, Math.acos(cosine) + 0.01, false],
+    ]) {
+      d.player.pos.set(pos.x + r * Math.sin(angle + offset), 0, pos.z + r * Math.cos(angle + offset))
+      d.face()
+      assert.equal(d.inSector(mode), danger)
+    }
+    d.update(0.27)
+    assert.equal(d.enemy.angle, angle)
+    assert.ok(origin.equals(d.enemy.pos))
+    assert.equal(d.player.hp, 100)
+    assert.equal(events.filter((e) => e === 'beat').length, 1)
+    assert.equal(d.incoming, undefined)
+  }
+})
+
+test('a slightly early guard and pre-impact slash buffer one free Balas through hit stop', () => {
+  for (const rate of [15, 30, 60, 120]) {
+    const { duel: d, events } = windUp(guardTime + 0.04)
+    d.input('parry')
+    while (d.enemy.untilHit > 0.1) d.update(1 / rate)
+    d.input('slash')
+    while (!d.parries && d.player.hp === 100 && d.timer < 2) d.update(1 / rate)
+    assert.equal(d.parries, 1)
+    const remaining = d.counter
+    d.update(0)
+    assert.equal(d.counter, remaining)
+    for (let i = 0; i < rate; i++) d.update(1 / rate)
+    assert.equal(d.counters, 1)
+    assert.equal(d.counter, 0)
+    assert.equal(d.stamina, 100)
+    assert.ok(d.posture > 70 && d.enemy.hp < 92)
+    assert.equal(events.filter((e) => e === 'balas').length, 1)
+  }
+})
+
+test('mending requires a fresh parry after contact, spends spirit once and caps health', () => {
+  const { duel: d, events } = windUp(0.17, 1)
+  d.player.hp = 94
+  d.input('parry')
+  d.update(0.09)
+  d.input('parry')
+  d.update(0.25)
+  assert.equal(d.player.hp, 94)
+  assert.equal(d.canMend, true)
+  const spirit = d.spirit
+  d.input('parry')
+  d.update(0.09)
+  assert.equal(d.player.hp, 100)
+  assert.equal(d.spirit, spirit - 25)
+  assert.equal(d.canMend, false)
+  assert.equal(d.counter, 0)
+  assert.ok(events.includes('mend') && !events.includes('balas'))
+})
+
+test('full health preserves the choice and an expired opening reverts to a regular slash', () => {
+  const { duel: d } = windUp(0.12)
+  d.input('parry')
+  d.update(0.3)
+  d.input('parry')
+  d.update(0.1)
+  assert.ok(d.counter > 0 && !d.canMend)
+  assert.equal(d.spirit, 75)
+  d.update(counterTime + 0.4)
+  d.input('slash')
+  d.update(0.01)
+  assert.equal(d.player.pose, 'slash')
+})
+
+test('breaking the rune cast removes its triangles and prevents invisible delayed damage', () => {
+  const { duel: d, events } = fight()
+  d.enemy.phase = 2
+  d.update(0.2)
+  assert.equal(d.hazards.length, 3)
+  d.strike(1, 100)
+  assert.equal(d.hazards.length, 0)
+  d.update(1.7)
+  assert.equal(d.player.hp, 100)
+  assert.ok(!events.includes('eruption'))
 })
 test('the posture break interrupts a windup and increases incoming damage', () => {
   const { duel: d } = fight()

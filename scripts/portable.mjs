@@ -15,6 +15,8 @@ const uri = async (path, type) => 'data:' + type + ';base64,' + (await readFile(
 const maps = {}
 for (const name of await readdir('public')) {
   if (name.endsWith('.webp')) maps[name.slice(0, -5)] = await uri('public/' + name, 'image/webp')
+  if (['score.mp3', 'intro.mp3', 'payoff.mp3'].includes(name))
+    maps[name] = await uri('public/' + name, 'audio/mpeg')
 }
 const emblem = await uri('public/keris.svg', 'image/svg+xml')
 const css = asset('.css').source.replaceAll('/alloy.webp', maps.alloy)

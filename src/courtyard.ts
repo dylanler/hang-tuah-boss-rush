@@ -209,6 +209,7 @@ function pillar(p: T.Group, h: number) {
 }
 export class Court {
   sky: T.Mesh
+  eclipse = { value: 0 }
   flags: T.Mesh[] = []
   flames: T.Sprite[] = []
   sparks: T.Points
@@ -227,13 +228,20 @@ export class Court {
       }),
     )
     ;(this.sky.material as T.MeshBasicMaterial).onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
+      s.uniforms.eclipse = this.eclipse
+      s.fragmentShader =
+        'uniform float eclipse;\n' +
+        s.fragmentShader.replace(
+          '#include <map_fragment>',
+          `
       #include <map_fragment>
       float sun=length((vMapUv-vec2(.478832,.527067))*vec2(6.2831853,1.196505));
-      diffuseColor.rgb+=vec3(2.4,1.37,.63)*(1.-smoothstep(.038,.042,sun))+.45*vec3(1.,.62,.25)*exp(-7.*sun);`,
-      )
+      diffuseColor.rgb+=vec3(2.4,1.37,.63)*(1.-smoothstep(.038,.042,sun))+.45*vec3(1.,.62,.25)*exp(-7.*sun);
+      float shadow=length((vMapUv-vec2(.478832+.02*(1.-eclipse),.527067))*vec2(6.2831853,1.196505));
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.92,.32,.37),eclipse);
+      diffuseColor.rgb+=eclipse*vec3(4.,.49,.03)*exp(-90.*abs(sun-.041));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.022,.004,.015),1.-smoothstep(.035*eclipse,.039*eclipse+.0001,shadow));`,
+        )
     }
     this.sky.renderOrder = -1
     this.floor = new T.MeshStandardMaterial({
@@ -369,12 +377,12 @@ export class Court {
         p.x+=sin(id+time*.64)*.91;p.z+=sin(id+time*.53)*.64;
         vec4 view=modelViewMatrix*vec4(p,1.);
         power=(.54+.46*cos(id*4.+time*2.1))*(1.-smoothstep(5.,10.,p.y));
-        gl_PointSize=clamp(scale*(.52+.47*sin(id))/(-view.z),1.,16.);
+        gl_PointSize=clamp(scale*(.52+.47*sin(id))/max(-view.z,.001),1.,16.);
         gl_Position=projectionMatrix*view;
       }`,
         fragmentShader: `varying float power;void main(){
         vec2 p=gl_PointCoord-.5;p.x+=p.y*.43;p.x*=1.81;
-        gl_FragColor=vec4(3.,.78,.1,power*smoothstep(.49,.11,length(p)));
+        gl_FragColor=vec4(3.,.78,.1,power*(1.-smoothstep(.11,.49,length(p))));
       }`,
         transparent: true,
         depthWrite: false,
@@ -383,7 +391,8 @@ export class Court {
     )
     scene.add(this.sparks)
   }
-  update(t: number, cam: T.Camera, rage: boolean, target: T.Vector3) {
+  update(t: number, cam: T.Camera, eclipse: number, target: T.Vector3) {
+    this.eclipse.value = eclipse
     this.sky.position.copy(cam.position)
     // Remove obstructions from the camera path when the player is backed against it.
     const line = new T.Line3(cam.position, target)
@@ -415,7 +424,7 @@ export class Court {
       attr.needsUpdate = true
       flag.geometry.computeVertexNormals()
     })
-    this.floor.emissiveIntensity = (rage ? 7.5 : 3.23) + Math.sin(t * 2.48) * 0.19
+    this.floor.emissiveIntensity = 3.23 + 4.27 * eclipse + Math.sin(t * 2.48) * 0.19
     const m = this.sparks.material as T.ShaderMaterial
     m.uniforms.time.value = t
     m.uniforms.scale.value = innerHeight * 0.089
@@ -430,7 +439,14 @@ export function lights(scene: T.Scene) {
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.normalBias = 0.016
   sun.shadow.bias = -0.0003
-  Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 0.1, far: 45 })
+  Object.assign(sun.shadow.camera, {
+    left: -13,
+    right: 13,
+    top: 13,
+    bottom: -13,
+    near: 0.1,
+    far: 45,
+  })
   const fill = new T.DirectionalLight(0xa4bdff, 0.76)
   fill.position.set(5, 4, 6)
   scene.add(sun, fill)

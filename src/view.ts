@@ -14,19 +14,39 @@ renderer.toneMapping = T.ACESFilmicToneMapping
 renderer.toneMappingExposure = 0.79
 renderer.shadowMap.enabled = true
 renderer.shadowMap.type = T.PCFShadowMap
-const gl = renderer.getContext()
+const gl = renderer.getContext() as WebGL2RenderingContext
 const ext = gl.getExtension('WEBGL_debug_renderer_info')
 const software = !!ext && /swiftshader|llvmpipe/i.test(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL))
 if (software) renderer.shadowMap.type = T.BasicShadowMap
 const hdr = !!gl.getExtension('EXT_color_buffer_float')
+const touch = matchMedia('(pointer:coarse)').matches
+const samples: Int32Array = gl.getInternalformatParameter(
+  gl.RENDERBUFFER,
+  hdr ? gl.RGBA16F : gl.RGBA8,
+  gl.SAMPLES,
+)
 const rt = new T.WebGLRenderTarget(1, 1, {
   type: hdr ? T.HalfFloatType : T.UnsignedByteType,
-  samples: software || matchMedia('(pointer:coarse)').matches ? 0 : 4,
+  samples: software || touch || !samples?.includes(4) ? 0 : 4,
 })
 const composer = new EffectComposer(renderer, rt)
 composer.addPass(new RenderPass(scene, cam))
 const glow = new UnrealBloomPass(new T.Vector2(512, 256), 0.37, 0.52, 0.89)
-composer.addPass(glow)
+// Reject non-finite half-float samples in the existing extraction pass.
+// Otherwise a single invalid pixel spreads to every mip during bloom.
+glow.materialHighPassFilter.fragmentShader = `
+  uniform sampler2D tDiffuse;
+  uniform float luminosityThreshold, smoothWidth;
+  varying vec2 vUv;
+  void main() {
+    vec4 texel = texture2D(tDiffuse, vUv);
+    if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.);
+    texel = clamp(texel, 0., 256.);
+    float mask = smoothstep(luminosityThreshold, luminosityThreshold + smoothWidth, luminance(texel.rgb));
+    gl_FragColor = texel * mask;
+  }`
+// UnrealBloomPass always allocates half-float mip targets.
+if (hdr) composer.addPass(glow)
 composer.addPass(new OutputPass())
 export const court = new Court(scene)
 export const lighting = lights(scene)
@@ -69,11 +89,8 @@ export function performanceMode(active: boolean) {
 export function resize() {
   const w = innerWidth,
     h = innerHeight
-  const scale = Math.min(
-    devicePixelRatio,
-    2,
-    Math.sqrt((software ? (playing ? 390000 : 1500000) : 3600000) / (w * h)),
-  )
+  const budget = software ? (playing ? 390000 : 1500000) : touch ? 1600000 : 3600000
+  const scale = Math.min(devicePixelRatio, 2, Math.sqrt(budget / (w * h)))
   renderer.setPixelRatio(scale)
   renderer.setSize(w, h)
   composer.setSize(Math.floor(w * scale), Math.floor(h * scale))
@@ -83,8 +100,8 @@ export function resize() {
 }
 addEventListener('resize', resize)
 resize()
-export function draw(t: number, rage: boolean) {
-  court.update(t, cam, rage, hero.root.position)
+export function draw(t: number, eclipse: number) {
+  court.update(t, cam, eclipse, hero.root.position)
 
   composer.render()
 }

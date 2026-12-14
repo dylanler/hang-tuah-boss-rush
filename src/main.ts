@@ -1,7 +1,7 @@
 import './style.css'
 import * as T from 'three'
 import { cam, hero, boss, draw, lighting, canvas, performanceMode, scene } from './view'
-import { Duel, type Signal, type Action } from './duel'
+import { Duel, counterTime, guardTime, mendCost, type Signal, type Action } from './duel'
 import { Effects } from './effects'
 import { Score } from './sound'
 import { clamp, random, v } from './art'
@@ -14,6 +14,13 @@ const overlay = $('#overlay'),
   resume = $('#continue'),
   restart = $('#restart')
 const feedback = $('#feedback'),
+  call = $('#call'),
+  response = $('#response'),
+  timing = $('#timing i'),
+  subtitle = $('#enemy .title'),
+  originalTitle = subtitle.textContent!,
+  touchSlash = $('[data-move="slash"]'),
+  touchParry = $('[data-move="parry"]'),
   phase = $('#phase'),
   sound = $('#sound')
 const health = $('#health'),
@@ -24,35 +31,48 @@ const health = $('#health'),
 const stick = $('#stick'),
   knob = $('#stick i')
 const labels: Partial<Record<Signal, string>> = {
-  parry: 'Perfect parry',
+  balas: 'Balas',
+  mend: 'Pulih  •  Health restored',
   stagger: 'Posture broken',
-  rage: 'Phase II  •  Cinder awakened',
   ultimate: 'Keris Spirit',
   empty: 'Spirit not yet full',
   tired: 'Stamina depleted',
 }
 let messageTime = 0,
+  message = '',
+  dialogueTime = 0,
   paused = false,
   ready = false,
   held = false,
+  slashPointer = -1,
   worldTime = 0.6
 let duel = new Duel(signal)
 let jx = 0,
   jy = 0,
   touchId = -1
 let last = 0
+function speak(line: string, seconds: number) {
+  subtitle.textContent = line
+  dialogueTime = seconds
+}
 function signal(key: Signal, position: T.Vector3) {
   audio.cue(key)
   fx.trigger(key, position)
+  if (key === 'parry' && duel.parries === 1) speak('“Masih setia?”  ·  Still loyal?', 2.4)
+  if (key === 'rage') speak('“Bangkit, Ledang!”  ·  Rise, Ledang!', 3.3)
+  if (key === 'victory') speak('“Cukuplah…”  ·  Enough…', 4)
+  if (key === 'defeat') speak('“Ampuni aku.”  ·  Forgive me.', 4)
+  if (key === 'draw' || key === 'rage') messageTime = 0
   const text = labels[key]
   if (text && (!['empty', 'tired'].includes(key) || messageTime <= 0)) {
-    feedback.textContent = text
-    messageTime = key === 'rage' ? 1.98 : key === 'empty' ? 1.2 : 0.86
+    message = text
+    messageTime = key === 'empty' ? 1.2 : 0.86
   }
 }
 function release() {
   keys.clear()
   held = false
+  slashPointer = -1
   jx = jy = 0
   touchId = -1
   knob.style.transform = ''
@@ -62,15 +82,18 @@ function showMenu(pause: boolean) {
   overlay.hidden = false
   $('#overlay h1').textContent = pause ? 'Paused' : win ? 'Warden vanquished' : 'You fell'
   $('#overlay p').textContent = pause
-    ? 'Strike and parry to charge Keris Spirit. Break the Warden’s posture for stronger hits. Roll through fire waves and escape the triangular runes.'
+    ? 'Parry when the arc turns gold. Tap Slash to counter with Balas, or Parry again to mend 12 health for ' +
+      mendCost +
+      ' Spirit. Break posture for stronger hits. Dodge fire waves and leave the runes.'
     : win
-      ? 'The flames of Gunung Ledang yield to the Keris Taming Sari.'
-      : 'Parry as the mace descends or dodge through the blow. Let your stamina recover between combos.'
+      ? 'The embers fade. Tuah lowers his keris and carries the Warden’s last words down Gunung Ledang.'
+      : 'Parry on the gold flash, then tap Slash for Balas. If wounded, tap Parry again instead to mend.'
+  if (!pause)
+    $('#overlay p').textContent += '  ·  Parries ' + duel.parries + '  ·  Balas ' + duel.counters
   resume.textContent = pause ? 'Resume' : win ? 'Duel again' : 'Try again'
   restart.hidden = !pause
   release()
-  audio.playing = false
-  if (pause) void audio.ctx?.suspend()
+  if (pause) audio.pause()
   resume.focus({ preventScroll: true })
 }
 function pause() {
@@ -86,15 +109,19 @@ function unpause() {
   overlay.hidden = true
   paused = false
   last = performance.now()
-  audio.awaken()
+  audio.resume()
 }
 function reset() {
+  audio.reset()
   duel = new Duel(signal)
   release()
   unpause()
   fx.shake = 0
   fx.pain = 0
   fx.flare.intensity = 0
+  fx.blossom.material.uniforms.age.value = 1
+  focus = 0
+  speak(originalTitle, 0)
   messageTime = 0
   fx.sparks.pool.forEach((q) => (q.life = 0))
   performanceMode(false)
@@ -111,10 +138,11 @@ restart.onclick = reset
 sound.onclick = toggleSound
 $('#pause').onclick = pause
 function activate() {
-  if (!ready || paused || !overlay.hidden) return false
+  if (!ready || paused || !overlay.hidden || document.hidden) return false
   if (duel.state === 'waiting') {
-    audio.awaken()
+    audio.start()
     duel.start()
+    speak('“Undur, Tuah.”  ·  Turn back, Tuah.', 2)
     performanceMode(true)
   }
   return duel.state === 'fighting'
@@ -147,6 +175,15 @@ window.addEventListener('blur', () => {
   release()
   if (duel.state === 'fighting' && !paused) pause()
 })
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (duel.state === 'fighting' && !paused) pause()
+    else audio.pause()
+  } else if (!paused) {
+    last = performance.now()
+    audio.resume()
+  }
+})
 // Mouse events also fire for a second button pressed while a slash is held.
 canvas.addEventListener('mousedown', (e) => {
   if (e.button === 0) {
@@ -155,10 +192,13 @@ canvas.addEventListener('mousedown', (e) => {
   } else if (e.button === 2) command('parry')
 })
 for (const button of document.querySelectorAll<HTMLElement>('[data-move]')) {
-  button.addEventListener('pointerdown', () => {
+  button.addEventListener('pointerdown', (e) => {
     const action = button.dataset.move as Action
     command(action)
-    if (action === 'slash') held = true
+    if (action === 'slash') {
+      slashPointer = e.pointerId
+      button.setPointerCapture(e.pointerId)
+    }
   })
 }
 function drag(e: PointerEvent) {
@@ -183,24 +223,28 @@ function up(e: PointerEvent) {
     touchId = -1
     jx = jy = 0
     knob.style.transform = ''
-  } else if (!e.button) held = false
+  } else if (e.pointerId === slashPointer) slashPointer = -1
 }
 window.addEventListener('mouseup', (e) => {
   if (e.button === 0) held = false
 })
 window.addEventListener('pointerup', up)
+window.addEventListener('pointerup', () => audio.unlock())
 window.addEventListener('pointercancel', up)
 function controls() {
   const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS')) + jy
   const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA')) + jx
   const { axis, move } = duel
   move.set(axis.x * forward - axis.z * right, 0, axis.z * forward + axis.x * right).clampLength(0, 1)
-  if (held && !duel.queued && duel.player.pose === 'idle') duel.input('slash')
+  // Holding the combo button never chooses a riposte on the player's behalf.
+  if ((held || slashPointer !== -1) && !duel.counter && !duel.queued && duel.player.pose === 'idle')
+    duel.input('slash')
 }
 
 const startAngle = Math.atan2(2.93, 5.7)
 const cameraTarget = new T.Vector3()
 let yaw = 0,
+  focus = 0,
   engage = 0,
   lookUp = 0
 function camera(dt: number) {
@@ -209,11 +253,13 @@ function camera(dt: number) {
   const fit = clamp((cam.aspect - 0.45) / 1.03)
   const closeness = 1 - T.MathUtils.smoothstep(distance, 1.56, 6.4)
   engage = idle ? 0 : T.MathUtils.damp(engage, closeness, 7, dt)
-  const offset = T.MathUtils.lerp(0.157, startAngle, fit) + engage * T.MathUtils.lerp(0.19, 0.555, fit)
+  const reveal = duel.enemy.pose === 'rage' ? Math.sin(duel.enemy.t * Math.PI) : 0
+  const offset =
+    T.MathUtils.lerp(0.157, startAngle, fit) + engage * T.MathUtils.lerp(0.31, 0.77, fit) - 0.23 * fit * reveal
   const to = Math.atan2(axis.x, -axis.z) - offset
   const diff = Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw))
   yaw = idle ? to : yaw + diff * (1 - Math.exp(-13 * dt))
-  const depth = 4.95 + engage * 2.19 + (1 - fit) * 1.89 + Math.max(distance - 7, 0) * 0.18
+  const depth = 4.95 + engage * (2.19 + fit * 0.33) + (1 - fit) * 1.89 + Math.max(distance - 7, 0) * 0.18
   const x = (0.58 + fit * 0.85) * (1 - 0.33 * engage)
   const height = 1.46 + engage * 1.11 + (1 - fit) * 0.54
   cameraTarget.set(
@@ -228,9 +274,47 @@ function camera(dt: number) {
   const b = duel.enemy
   const lifting = ['slam', 'runes', 'rage'].includes(b.pose) && b.t < b.hit
   lookUp = idle ? 0 : T.MathUtils.damp(lookUp, lifting ? 0.057 : 0, 6, dt)
-  cam.rotation.set(lookUp - 0.06 - 0.055 * engage - 0.056 * (1 - fit), -yaw, 0, 'YXZ')
-  cam.fov = 44 + lookUp * 90 + engage * 6.5 + (1 - fit) * 4
+  cam.rotation.set(lookUp - 0.06 - (0.055 + 0.028 * fit) * engage - 0.056 * (1 - fit), -yaw, 0, 'YXZ')
+  const clash = duel.counter > 0 || player.pose === 'balas'
+  focus = T.MathUtils.damp(focus, clash ? 1 : 0, clash ? 10 : 6, dt)
+  cam.fov = 44 + lookUp * 90 + engage * 6.5 + (1 - fit) * 4 - focus * (2.1 + 3.9 * fit)
   cam.updateProjectionMatrix()
+}
+function tell(title: string, hint = '', fraction = 0, kind = '') {
+  if (call.textContent !== title) call.textContent = title
+  if (response.textContent !== hint) response.textContent = hint
+  if (feedback.className !== kind) feedback.className = kind
+  timing.style.transform = 'scaleX(' + clamp(fraction) + ')'
+  feedback.style.opacity = '1'
+}
+function telegraph() {
+  const { enemy, counter, incoming, canMend } = duel
+  const locked = !!incoming && enemy.untilHit <= guardTime
+  const threatened = locked && duel.inSector(incoming)
+  touchSlash.classList.toggle('lit', counter > 0)
+  touchParry.classList.toggle('lit', canMend || threatened)
+  if (duel.state !== 'fighting') return tell('')
+  if (counter > 0) {
+    const options = canMend ? 'Slash · Balas  /  Parry · Mend −' + mendCost : 'Tap Slash for Balas'
+    return tell('Perfect parry', options, counter / counterTime, 'gold')
+  }
+  if (incoming) {
+    const title = incoming === 'slam' ? 'Overhead' : 'Wide sweep'
+    if (locked && !threatened) return tell(title, 'Clear')
+    return tell(
+      title,
+      locked ? 'Parry now' : 'Parry on gold',
+      1 - enemy.t / enemy.hit,
+      locked ? 'gold' : 'wind',
+    )
+  }
+  if (enemy.pose === 'rage' && !enemy.fired)
+    return tell('Cinder awakened', 'Dodge the wave', 1 - enemy.t / enemy.hit, 'fire')
+  if (enemy.pose === 'runes' && !enemy.fired)
+    return tell('Fire runes', 'Leave the triangles', 1 - enemy.t / enemy.hit, 'fire')
+  if (duel.hazards.some((h) => h.kind === 'wave' && !h.hit)) return tell('Fire wave', 'Dodge now')
+  tell(message)
+  feedback.style.opacity = String(clamp(messageTime * 3.6))
 }
 function syncHud(dt: number) {
   const { player, enemy } = duel
@@ -243,8 +327,10 @@ function syncHud(dt: number) {
   const phaseName = enemy.phase === 2 ? 'Phase II' : ''
   if (phase.textContent !== phaseName) phase.textContent = phaseName
   $('#damage').style.opacity = String(fx.pain)
+  dialogueTime -= dt
+  if (dialogueTime <= 0 && subtitle.textContent !== originalTitle) subtitle.textContent = originalTitle
   messageTime -= dt
-  feedback.style.opacity = String(clamp(messageTime * 3.6))
+  telegraph()
 }
 function render(dt: number) {
   const { player, enemy } = duel
@@ -259,7 +345,13 @@ function render(dt: number) {
   hero.pose(player, worldTime)
   boss.pose(enemy, worldTime)
   const rage = enemy.phase === 2
-  lighting.rim.intensity = rage ? 2.64 : 0.77
+  const eclipse =
+    enemy.pose === 'rage'
+      ? T.MathUtils.smoothstep(enemy.t, 0, enemy.hit)
+      : duel.state === 'victory'
+        ? 1 - enemy.t
+        : Number(rage)
+  lighting.rim.intensity = 0.77 + 1.87 * eclipse
   if (rage && enemy.hp > 0 && time > 0) {
     const core = boss.core.getWorldPosition(v(0, 0, 0))
     fx.sparks.create(core, false, 2, 1.3)
@@ -273,10 +365,9 @@ function render(dt: number) {
   }
   fx.update(duel, elapsed, worldTime)
   audio.phase = enemy.phase
-  audio.playing = duel.state === 'fighting'
   camera(dt)
   syncHud(dt)
-  draw(worldTime, rage)
+  draw(worldTime, eclipse)
   if (duel.endTime > 1.29 && overlay.hidden) showMenu(false)
 }
 function loop(now: number) {
