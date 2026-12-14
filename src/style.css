@@ -266,6 +266,14 @@ h1,
 #blood .meter:before {
   border: 1px solid #56331b;
 }
+#blood .meter:after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 calc(50% - 1px);
+  width: 2px;
+  background: #ffe6a2;
+  box-shadow: 0 0 4px #33150a;
+}
 #blood svg {
   position: absolute;
   z-index: 1;

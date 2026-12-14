@@ -237,7 +237,6 @@ export class Duel {
     }
     if (!b.hp) return this.finish('victory', b)
     if (b.hp <= 50 && b.phase === 1) {
-      b.hp = 50
       this.counter = 0
       b.phase = 2
       b.play('rage', 2.12, 0.65)

@@ -184,10 +184,21 @@ test('phase two answers distance with runes and leaves a gap before casting agai
   d.startAttack()
   assert.equal(d.incoming, 'slam')
 })
+test('the phase change preserves Spirit damage and stagger bonuses', () => {
+  for (const stagger of [false, true]) {
+    const { duel: d } = fight()
+    d.enemy.hp = 51
+    if (stagger) d.enemy.play('stagger', 2)
+    d.strike(14, 0)
+    assert.equal(d.enemy.phase, 2)
+    assert.equal(d.enemy.hp, 51 - 14 * (stagger ? 1.6 : 1))
+  }
+})
+
 test('phase transition emits a shockwave and triangulated eruptions', () => {
   const { duel: d, events } = fight()
   d.strike(56, 2)
-  assert.equal(d.enemy.hp, 50)
+  assert.equal(d.enemy.hp, 44)
   assert.equal(d.enemy.phase, 2)
   d.update(1.6)
   assert.ok(d.hazards.some((h) => h.kind === 'wave'))
