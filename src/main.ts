@@ -65,10 +65,10 @@ function speak(line: string, seconds: number) {
 function signal(key: Signal, position: T.Vector3) {
   audio.cue(key)
   fx.trigger(key, position)
-  if (key === 'parry' && duel.parries === 1) speak('“Masih setia?”  ·  Still loyal?', 2.4)
-  if (key === 'rage') speak('“Bangkit, Ledang!”  ·  Rise, Ledang!', 3.3)
-  if (key === 'victory') speak('“Cukuplah…”  ·  Enough…', 4)
-  if (key === 'defeat') speak('“Ampuni aku.”  ·  Forgive me.', 4)
+  if (key === 'parry' && duel.parries === 1) speak('“Still loyal?”', 2.4)
+  if (key === 'rage') speak('“Rise, Ledang!”', 3.3)
+  if (key === 'victory') speak('“Enough…”', 4)
+  if (key === 'defeat') speak('“Forgive me.”', 4)
   if (key === 'draw' || key === 'rage') messageTime = 0
   const text = labels[key]
   if (text && (!['empty', 'tired'].includes(key) || messageTime <= 0)) {
@@ -149,7 +149,7 @@ function activate() {
   if (duel.state === 'waiting') {
     audio.start()
     duel.start()
-    speak('“Undur, Tuah.”  ·  Turn back, Tuah.', 2)
+    speak('“Turn back, Tuah.”', 2)
     performanceMode(true)
   }
   return duel.state === 'fighting'
