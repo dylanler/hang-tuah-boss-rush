@@ -40,6 +40,8 @@ export const blows = {
 export const guardTime = 0.258
 export const counterTime = 0.64
 export const mendCost = 25
+export const staggerMultiplier = 1.6
+type Attack = keyof typeof blows | 'runes'
 
 class Actor implements Motion {
   angle = 0
@@ -88,6 +90,8 @@ export class Duel {
   immunity = 0
   pursuing = 0
   attackIndex = 0
+  private previousAttack?: Attack
+  private repeat = false
   counter = 0
   parries = 0
   counters = 0
@@ -204,7 +208,7 @@ export class Duel {
       this.parries++
       this.counter = counterTime
       this.knockback.copy(this.axis).multiplyScalar(-5.5)
-      this.signal('parry', p.pos.clone().lerp(b.pos, 0.32))
+      this.signal('parry', p.pos.clone().addScaledVector(this.axis, Math.min(0.98, this.distance * 0.51)))
       this.spirit = Math.min(100, this.spirit + 33)
       this.stamina = Math.min(100, this.stamina + 28)
       this.immunity = counterTime
@@ -224,7 +228,7 @@ export class Duel {
   strike(damage: number, pressure: number, parried = false) {
     const b = this.enemy
     if (this.state !== 'fighting' || b.pose === 'rage') return
-    b.hp = Math.max(0, b.hp - damage * (b.pose === 'stagger' ? 1.6 : 1))
+    b.hp = Math.max(0, b.hp - damage * (b.pose === 'stagger' ? staggerMultiplier : 1))
     if (!parried) {
       const counter = this.player.pose === 'balas'
       if (counter) this.counters++
@@ -263,13 +267,23 @@ export class Duel {
     this.signal(state, actor.pos)
     this.slow = 0.61
   }
+  private chooseAttack(): Attack {
+    // Teach both reads before responding to the player's positioning.
+    const ignited = this.enemy.phase === 2
+    if (!this.attackIndex) return ignited ? 'runes' : 'slam'
+    if (this.attackIndex === 1) return 'sweep'
+    if (ignited && this.previousAttack !== 'runes' && (this.distance > 3.4 || this.attackIndex % 4 === 0))
+      return 'runes'
+    if (this.repeat) return this.previousAttack === 'sweep' ? 'slam' : 'sweep'
+    const circling = Math.abs(this.player.side) > 0.42
+    return circling || this.move.dot(this.axis) < -0.4 ? 'sweep' : 'slam'
+  }
   startAttack() {
     const b = this.enemy
-    const pattern: Pose[] =
-      b.phase === 1
-        ? ['slam', 'sweep', 'slam', 'sweep', 'sweep']
-        : ['runes', 'sweep', 'slam', 'sweep', 'runes', 'slam']
-    const mode = pattern[this.attackIndex++ % pattern.length]
+    const mode = this.chooseAttack()
+    this.repeat = this.attackIndex > 0 && this.previousAttack === mode
+    this.previousAttack = mode
+    this.attackIndex++
     this.pursuing = 0
     const length = mode === 'runes' ? 1.94 : (mode === 'slam' ? 1.72 : 1.47) * (b.phase === 2 ? 0.89 : 1)
     b.play(mode, length, mode === 'runes' ? 0.684 : 0.56)
@@ -380,8 +394,8 @@ export class Duel {
         if (this.state !== 'fighting') return
       }
     }
-    if (b.pose === 'stagger' && b.t > 0.85) this.posture = (100 * (1 - b.t)) / 0.15
-    else if (b.pose !== 'stagger') this.posture = Math.max(0, this.posture - 2.17 * dt)
+    if (b.pose === 'stagger') this.posture = 100 * (1 - b.t)
+    else this.posture = Math.max(0, this.posture - 2.17 * dt)
     this.face()
     const gap = this.distance
     const closing = b.pose === 'idle' && gap > 2.37

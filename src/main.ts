@@ -1,7 +1,8 @@
 import './style.css'
 import * as T from 'three'
-import { cam, hero, boss, draw, lighting, canvas, performanceMode, scene } from './view'
-import { Duel, counterTime, guardTime, mendCost, type Signal, type Action } from './duel'
+import { cam, hero, boss, draw, lighting, canvas, performanceMode, scene, gl, resize, checkFrame } from './view'
+import { loading, reveal } from './loading'
+import { Duel, counterTime, guardTime, mendCost, staggerMultiplier, type Signal, type Action } from './duel'
 import { Effects } from './effects'
 import { Score } from './sound'
 import { clamp, random, v } from './art'
@@ -15,7 +16,10 @@ const overlay = $('#overlay'),
   restart = $('#restart')
 const feedback = $('#feedback'),
   call = $('#call'),
-  response = $('#response'),
+  response = $('#response span'),
+  mendHint = $('#response strong'),
+  mendLabel = $('[data-move="parry"] small'),
+  guard = $('#guard'),
   timing = $('#timing i'),
   subtitle = $('#enemy .title'),
   originalTitle = subtitle.textContent!,
@@ -27,13 +31,16 @@ const health = $('#health'),
   stamina = $('#stamina'),
   spirit = $('#spirit'),
   enemyHp = $('#boss-hp'),
-  posture = $('#posture i')
+  pressureLabel = $('#pressure span'),
+  pressureValue = $('#pressure span:last-child'),
+  posture = $('#posture'),
+  postureFill = $('#posture i')
 const stick = $('#stick'),
   knob = $('#stick i')
+mendHint.textContent = 'Parry · Mend −' + mendCost + ' Spirit'
 const labels: Partial<Record<Signal, string>> = {
   balas: 'Balas',
   mend: 'Pulih  •  Health restored',
-  stagger: 'Posture broken',
   ultimate: 'Keris Spirit',
   empty: 'Spirit not yet full',
   tired: 'Stamina depleted',
@@ -120,7 +127,7 @@ function reset() {
   fx.pain = 0
   fx.flare.intensity = 0
   fx.blossom.material.uniforms.age.value = 1
-  focus = 0
+  pullback = 0
   speak(originalTitle, 0)
   messageTime = 0
   fx.sparks.pool.forEach((q) => (q.life = 0))
@@ -162,7 +169,7 @@ window.addEventListener('keydown', (e) => {
     pause()
     return
   }
-  if (e.code === 'KeyM' && overlay.hidden) {
+  if (e.code === 'KeyM' && overlay.hidden && ready) {
     toggleSound()
     return
   }
@@ -179,7 +186,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (duel.state === 'fighting' && !paused) pause()
     else audio.pause()
-  } else if (!paused) {
+  } else if (ready && !paused) {
     last = performance.now()
     audio.resume()
   }
@@ -243,8 +250,9 @@ function controls() {
 
 const startAngle = Math.atan2(2.93, 5.7)
 const cameraTarget = new T.Vector3()
+const mace = new T.Vector3()
 let yaw = 0,
-  focus = 0,
+  pullback = 0,
   engage = 0,
   lookUp = 0
 function camera(dt: number) {
@@ -259,9 +267,17 @@ function camera(dt: number) {
   const to = Math.atan2(axis.x, -axis.z) - offset
   const diff = Math.atan2(Math.sin(to - yaw), Math.cos(to - yaw))
   yaw = idle ? to : yaw + diff * (1 - Math.exp(-13 * dt))
-  const depth = 4.95 + engage * (2.19 + fit * 0.33) + (1 - fit) * 1.89 + Math.max(distance - 7, 0) * 0.18
+  // Follow the head of the mace as it crosses Tuah's plane. Ease back in
+  // slowly so the framing stays steady through hit stop and the riposte.
+  const front = (mace.z - player.pos.z) * Math.cos(yaw) - (mace.x - player.pos.x) * Math.sin(yaw)
+  const crowd = closeness * T.MathUtils.smoothstep(front, -1.1, 0.65)
+  const clash = duel.counter > 0 || player.pose === 'balas'
+  const space = Math.max(crowd, clash ? 0.7 : 0)
+  pullback = idle ? 0 : T.MathUtils.damp(pullback, space, space > pullback ? 13 : 4, dt)
+  const depth =
+    4.95 + engage * (2.19 + fit * 0.33) + (1 - fit) * 1.89 + Math.max(distance - 7, 0) * 0.18 + pullback * 0.81
   const x = (0.58 + fit * 0.85) * (1 - 0.33 * engage)
-  const height = 1.46 + engage * 1.11 + (1 - fit) * 0.54
+  const height = 1.46 + engage * 1.11 + (1 - fit) * 0.54 + pullback * 0.17
   cameraTarget.set(
     player.pos.x - depth * Math.sin(yaw) + x * Math.cos(yaw),
     height,
@@ -275,9 +291,7 @@ function camera(dt: number) {
   const lifting = ['slam', 'runes', 'rage'].includes(b.pose) && b.t < b.hit
   lookUp = idle ? 0 : T.MathUtils.damp(lookUp, lifting ? 0.057 : 0, 6, dt)
   cam.rotation.set(lookUp - 0.06 - (0.055 + 0.028 * fit) * engage - 0.056 * (1 - fit), -yaw, 0, 'YXZ')
-  const clash = duel.counter > 0 || player.pose === 'balas'
-  focus = T.MathUtils.damp(focus, clash ? 1 : 0, clash ? 10 : 6, dt)
-  cam.fov = 44 + lookUp * 90 + engage * 6.5 + (1 - fit) * 4 - focus * (2.1 + 3.9 * fit)
+  cam.fov = 44 + lookUp * 90 + engage * 6.5 + (1 - fit) * 4
   cam.updateProjectionMatrix()
 }
 function tell(title: string, hint = '', fraction = 0, kind = '') {
@@ -293,9 +307,12 @@ function telegraph() {
   const threatened = locked && duel.inSector(incoming)
   touchSlash.classList.toggle('lit', counter > 0)
   touchParry.classList.toggle('lit', canMend || threatened)
+  touchParry.classList.toggle('mend', canMend)
+  guard.classList.toggle('mend', canMend)
+  if (mendHint.hidden === canMend) mendHint.hidden = mendLabel.hidden = !canMend
   if (duel.state !== 'fighting') return tell('')
   if (counter > 0) {
-    const options = canMend ? 'Slash · Balas  /  Parry · Mend −' + mendCost : 'Tap Slash for Balas'
+    const options = canMend ? 'Slash · Balas' : 'Tap Slash for Balas'
     return tell('Perfect parry', options, counter / counterTime, 'gold')
   }
   if (incoming) {
@@ -313,6 +330,15 @@ function telegraph() {
   if (enemy.pose === 'runes' && !enemy.fired)
     return tell('Fire runes', 'Leave the triangles', 1 - enemy.t / enemy.hit, 'fire')
   if (duel.hazards.some((h) => h.kind === 'wave' && !h.hit)) return tell('Fire wave', 'Dodge now')
+  if (enemy.pose === 'stagger') {
+    const hit = messageTime > 0 && message === labels.balas
+    return tell(
+      hit ? 'Balas' : 'Posture broken',
+      'Strike · ' + staggerMultiplier + '× damage',
+      1 - enemy.t,
+      'broken',
+    )
+  }
   tell(message)
   feedback.style.opacity = String(clamp(messageTime * 3.6))
 }
@@ -322,7 +348,16 @@ function syncHud(dt: number) {
   stamina.style.transform = 'scaleX(' + duel.stamina * 0.01 + ')'
   spirit.style.transform = 'scaleX(' + duel.spirit * 0.01 + ')'
   enemyHp.style.transform = 'scaleX(' + enemy.hp * 0.01 + ')'
-  posture.style.transform = 'scaleX(' + duel.posture * 0.01 + ')'
+  const broken = enemy.pose === 'stagger'
+  const label = broken ? 'Broken' : 'Posture'
+  const value = broken
+    ? (Math.ceil((enemy.duration - enemy.elapsed) * 10) / 10).toFixed(1) + 's'
+    : Math.floor(duel.posture) + '%'
+  if (pressureLabel.textContent !== label) pressureLabel.textContent = label
+  if (pressureValue.textContent !== value) pressureValue.textContent = value
+  posture.classList.toggle('broken', broken)
+  posture.classList.toggle('strained', !broken && duel.posture >= 75)
+  postureFill.style.transform = 'scaleX(' + duel.posture * 0.01 + ')'
   $('#vitals').classList.toggle('charged', duel.spirit >= 100)
   const phaseName = enemy.phase === 2 ? 'Phase II' : ''
   if (phase.textContent !== phaseName) phase.textContent = phaseName
@@ -356,10 +391,12 @@ function render(dt: number) {
     const core = boss.core.getWorldPosition(v(0, 0, 0))
     fx.sparks.create(core, false, 2, 1.3)
   }
-  if (player.pose === 'ultimate') fx.sparks.create(hero.tip.getWorldPosition(v(0, 0, 0)), true, 5, 2.4)
+  if (player.pose === 'ultimate' && elapsed > 0)
+    fx.sparks.create(hero.tip.getWorldPosition(v(0, 0, 0)), true, 3, 2.4)
+  boss.tip.getWorldPosition(mace)
   if (enemy.hp > 0 && elapsed > 0) {
     // Sparks break away from the hot stone along the mace head.
-    const origin = boss.tip.getWorldPosition(v(0, 0, 0))
+    const origin = mace.clone()
     origin.y += 0.49
     fx.sparks.create(origin, false, Math.floor(random() + elapsed * (rage ? 65 : 23)), 2.31)
   }
@@ -372,14 +409,42 @@ function render(dt: number) {
 }
 function loop(now: number) {
   requestAnimationFrame(loop)
-  if (paused || document.hidden || !overlay.hidden) return
+  if (!ready || paused || document.hidden || !overlay.hidden || gl.isContextLost()) return
   const dt = Math.min(0.105, Math.max(0, (now - last) / 1000))
   last = now
   render(dt)
 }
-T.DefaultLoadingManager.onLoad = () => {
+let texturesLoaded = false
+function firstFrame() {
+  if (!texturesLoaded || gl.isContextLost()) return
   render(0)
+  if (!checkFrame()) {
+    if (!gl.isContextLost()) loading('The courtyard could not be displayed')
+    return
+  }
+  last = performance.now()
   ready = true
-  $('#loading').classList.add('loaded')
+  reveal()
+  if (!overlay.hidden) resume.focus({ preventScroll: true })
+}
+canvas.addEventListener('webglcontextlost', (event) => {
+  event.preventDefault()
+  if (duel.state === 'fighting' && !paused) pause()
+  release()
+  ready = false
+  loading('Restoring the courtyard…', 6000)
+})
+canvas.addEventListener('webglcontextrestored', () => {
+  resize()
+  firstFrame()
+})
+// Resizing clears the drawing buffer, even while the simulation is paused.
+window.addEventListener('resize', () => {
+  if (ready && !overlay.hidden && !gl.isContextLost()) render(0)
+})
+T.DefaultLoadingManager.onLoad = () => {
+  if (texturesLoaded) return
+  texturesLoaded = true
+  firstFrame()
   requestAnimationFrame(loop)
 }

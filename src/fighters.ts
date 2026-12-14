@@ -1268,6 +1268,6 @@ export class Fighter {
     this.aura.forEach(
       (o, i) => (o.material.opacity = 0.405 + 0.045 * Math.sin(time * 8 + i) + power * 0.21),
     )
-    this.lamp.intensity = (b ? 12 : 1.43) * (1 + 0.054 * Math.sin(time * 24) + power * 1.48)
+    this.lamp.intensity = (b ? 10 : 1.1) * (1 + 0.054 * Math.sin(time * 24) + power * (b ? 1.2 : 0.68))
   }
 }

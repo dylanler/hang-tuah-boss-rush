@@ -14,6 +14,22 @@ const blend = {
   depthWrite: false,
   side: T.DoubleSide,
 }
+// In screen space, one soft capsule protects Tuah from foreground trails
+// and bloom without dimming the ground signals he needs to see.
+export const silhouette = {
+  spine: { value: new T.Vector4() },
+  viewport: { value: new T.Vector2() },
+}
+export const silhouetteShader = `
+  uniform vec4 spine;
+  uniform vec2 viewport;
+  float impactMask(vec2 pixel) {
+    vec2 axis = spine.zw - spine.xy;
+    vec2 offset = pixel - spine.xy;
+    float along = clamp(dot(offset,axis)/max(dot(axis,axis),1.),0.,1.);
+    float dist = length(offset-along*axis)/max(length(axis),1.);
+    return mix(.18,1.,smoothstep(.13,.41,dist));
+  }`
 const polar = `
   float angleOf(vec2 p) {
     return atan(p.y, abs(p.x) < .000001 ? .000001 : p.x);
@@ -56,18 +72,19 @@ function blossom() {
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
       ...blend,
-      uniforms: { age: { value: 1 }, dye: { value: new T.Color() } },
+      uniforms: { ...silhouette, age: { value: 1 }, dye: { value: new T.Color() } },
       vertexShader: `
         varying vec2 p;
         uniform float age;
         void main() {
           p = position.xy;
           vec4 center = modelViewMatrix*vec4(0.,0.,0.,1.);
-          center.xy += p*(.48+1.19*(1.-pow(clamp(1.-age,0.,1.),3.)));
+          center.xy += p*(.36+.88*(1.-pow(clamp(1.-age,0.,1.),3.)));
           gl_Position = projectionMatrix*center;
         }`,
       fragmentShader: `
         ${polar}
+        ${silhouetteShader}
         varying vec2 p;
         uniform float age;
         uniform vec3 dye;
@@ -79,8 +96,9 @@ function blossom() {
           float filigree=exp(-abs(petal-.27)*58.)+.62*exp(-abs(petal-.19)*74.);
           float rings=exp(-abs(r-.39)*102.)+exp(-abs(r-.71)*89.);
           float ray=exp(-abs(p.y)*85.)*(1.-smoothstep(.0,1.,r));
-          float flash=exp(-r*4.)+ray+exp(-fold*25.)*(1.-smoothstep(.25,1.,r));
-          gl_FragColor=vec4(dye, (1.-age)*(.41*filigree+.28*rings+flash*(1.-age)));
+          float flash=exp(-r*9.)+ray+.65*exp(-fold*32.)*(1.-smoothstep(.12,.76,r));
+          float strength=(1.-age)*(.38*filigree+.24*rings+flash*(1.-age));
+          gl_FragColor=vec4(dye, strength*impactMask(gl_FragCoord.xy));
         }`,
     }),
   )
@@ -119,8 +137,9 @@ function ribbon(scene: T.Scene, golden: boolean) {
   const mat = new T.ShaderMaterial({
     ...blend,
     vertexShader,
-    uniforms: { intensity: { value: 1 }, golden: { value: golden } },
+    uniforms: { ...silhouette, intensity: { value: 1 }, golden: { value: golden } },
     fragmentShader: `
+    ${silhouetteShader}
     varying vec2 xy;uniform float intensity;uniform bool golden;
     void main(){
       // MSAA interpolates at pixel centers that can lie outside the ribbon.
@@ -128,10 +147,10 @@ function ribbon(scene: T.Scene, golden: boolean) {
       float fade=pow(uv.x,.72)*(1.-smoothstep(.89,1.,uv.x))*intensity;
       float d=abs(uv.y-.81);
       float strands=pow(clamp(.5+.5*cos(81.*uv.y-4.*uv.x),0.,1.),5.);
-      float glow=.83*exp(-d*6.)+.25*exp(-d*1.81)+.14*strands;
+      float glow=.79*exp(-d*9.)+.17*exp(-d*2.4)+.12*strands;
       vec3 c=golden?vec3(3.1,1.47,.083):vec3(3.8,.217,.009);
       c+=vec3(2.1,2.7,1.24)*exp(-d*57.);
-      gl_FragColor=vec4(c,fade*glow*smoothstep(0.,.29,uv.y));
+      gl_FragColor=vec4(c,fade*glow*smoothstep(0.,.29,uv.y)*impactMask(gl_FragCoord.xy));
     }`,
   })
   const mesh = shape(
@@ -168,7 +187,7 @@ class BurstPool {
       q.pos.copy(p)
       const a = random() * tau,
         r = random() * power
-      q.vel.set(r * Math.cos(a), power * (random() * 1.4 - 0.27), r * Math.sin(a))
+      q.vel.set(r * Math.cos(a), power * (random() * 1.4 - (gold ? 0.09 : 0.27)), r * Math.sin(a))
       q.age = 0
       q.life = 0.22 + random() * 0.58
       q.gold = gold
@@ -186,15 +205,17 @@ class BurstPool {
         q.pos.y = 0.05
       }
       const f = clamp(1 - q.age / q.life)
+      // Rapidly cool the gold shower as it leaves contact and falls to the paving.
+      const heat = q.gold ? f * (0.24 + 0.76 * Math.exp(-q.age * 10)) * clamp(q.pos.y * 2) : f
       for (const ix of [0, 1, 2, 2, 1, 3]) {
         const end = ix < 2 ? 0 : -0.044 * f,
           side = (ix % 2 === 0 ? -1 : 1) * 0.016 * f
         this.data[count++] = q.pos.x + q.vel.x * end + side
         this.data[count++] = q.pos.y + q.vel.y * end - side * 0.61
         this.data[count++] = q.pos.z + q.vel.z * end + side * 0.87
-        this.data[count++] = f * 4.91
-        this.data[count++] = f * (q.gold ? 2.79 : 0.64)
-        this.data[count++] = f * (q.gold ? 0.68 : 0.012)
+        this.data[count++] = heat * 4.91
+        this.data[count++] = heat * (q.gold ? 2.79 : 0.64)
+        this.data[count++] = heat * (q.gold ? 0.68 : 0.012)
       }
     }
     this.geometry.setDrawRange(0, count / 6)
@@ -226,15 +247,15 @@ export class Effects {
       case 'mend':
       case 'parry':
         gold = true
-        n = kind === 'mend' ? 28 : 169
-        power = kind === 'mend' ? 2 : 8
+        n = kind === 'mend' ? 24 : 86
+        power = kind === 'mend' ? 2 : 6
         point.y = kind === 'mend' ? 0.95 : 1.4
-        bump = kind === 'mend' ? 0 : 0.12
+        bump = kind === 'mend' ? 0 : 0.083
         this.blossom.position.copy(point)
         this.blossom.material.uniforms.age.value = 0
         this.blossom.material.uniforms.dye.value
           .set(kind === 'mend' ? 0x68ffc9 : kind === 'balas' ? 0xffe5ac : 0xffc452)
-          .multiplyScalar(3.4)
+          .multiplyScalar(2.65)
         break
       case 'hit':
         gold = true
@@ -286,7 +307,7 @@ export class Effects {
     this.flare.color.set(kind === 'mend' ? 0x3affbb : gold ? 0xffb242 : 0xff3512)
     this.flare.position.copy(point)
     this.flare.position.y += 0.42
-    this.flare.intensity = gold ? 17 : 33
+    this.flare.intensity = gold ? 6 : 23
   }
   update(game: Duel, dt: number, time: number) {
     this.shake *= Math.exp(-dt * 11)

@@ -154,8 +154,35 @@ test('the posture break interrupts a windup and increases incoming damage', () =
   assert.equal(d.enemy.pose, 'stagger')
   d.strike(5, 0)
   assert.ok(d.enemy.hp < 94)
-  d.update(2.4)
+  d.update(d.freeze)
+  assert.equal(d.posture, 100)
+  d.update(d.enemy.duration / 2)
+  assert.ok(Math.abs(d.posture - 50) < 1)
+  d.update(1.295)
+  assert.equal(d.posture, 0)
   assert.equal(d.player.hp, 100)
+})
+test('the Warden reads footwork after the opening pair and changes after two of the same blow', () => {
+  for (const circling of [true, false]) {
+    const { duel: d } = fight()
+    d.player.side = circling ? 1 : 0
+    const attacks = Array.from({ length: 4 }, () => {
+      d.startAttack()
+      return d.incoming
+    })
+    const reply = circling ? ['sweep', 'slam'] : ['slam', 'slam']
+    assert.deepEqual(attacks, ['slam', 'sweep', ...reply])
+  }
+})
+test('phase two answers distance with runes and leaves a gap before casting again', () => {
+  const { duel: d } = fight()
+  d.enemy.phase = 2
+  d.attackIndex = 2
+  d.player.pos.addScaledVector(d.axis, -2)
+  d.startAttack()
+  assert.equal(d.enemy.pose, 'runes')
+  d.startAttack()
+  assert.equal(d.incoming, 'slam')
 })
 test('phase transition emits a shockwave and triangulated eruptions', () => {
   const { duel: d, events } = fight()

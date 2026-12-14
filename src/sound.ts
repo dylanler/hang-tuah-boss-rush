@@ -83,11 +83,9 @@ export class Score {
         const clip = await ctx.decodeAudioData(await response.arrayBuffer())
         if (token !== this.generation) return
         const voice = (this.voice = ctx.createBufferSource())
-        const gain = ctx.createGain()
-        gain.gain.value = 1.85
         voice.buffer = clip
-        voice.connect(gain)
-        gain.connect(this.bus!)
+        // Normalized narration goes to the master bus at unity gain.
+        voice.connect(this.bus!)
         this.musicGain?.gain.setTargetAtTime(0.22, ctx.currentTime, 0.04)
         await new Promise<void>((resolve) => {
           voice.onended = () => resolve()

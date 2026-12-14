@@ -25,7 +25,9 @@ Touch screens show a virtual stick and four combat buttons. Audio starts with th
 
 The Warden stops tracking you on the gold chime. Parry inside the marked sector or move clear. After a parry, tap Slash for **Balas**, a free rising counter that deals heavy posture damage. If wounded, tap Parry again to spend 25 Spirit and mend up to 12 health instead. Holding Slash saves the choice until the opening closes.
 
-The red, green and gold meters track health, stamina and spirit. Strikes and parries add posture pressure below the Warden's health. A full posture meter leaves him staggered and vulnerable. At half health he ignites and releases a wave. Roll through it, then move out of the triangular runes before they erupt.
+The red, green and gold meters track health, stamina and spirit. Strikes and parries build posture pressure below the Warden's health. When the strip fills, it turns copper and drains as he recovers. Strike during this opening for 1.6× damage. At half health he ignites and releases a wave. Roll through it, then move out of the triangular runes before they erupt.
+
+After each phase's opening pair, the Warden answers circling and retreat with wide sweeps and a close press with overheads. He changes tactics after two identical blows. In the second phase he can call runes to punish keeping your distance.
 
 ## Checks and distribution
 

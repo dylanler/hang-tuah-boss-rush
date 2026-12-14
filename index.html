@@ -7,6 +7,7 @@
       content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
     />
     <meta name="theme-color" content="#10090b" />
+    <style>html { background: #0e090b }</style>
     <link rel="icon" href="/keris.svg" type="image/svg+xml" />
     <title>TAMING SARI: CINDER OF LEDANG</title>
   </head>
@@ -42,7 +43,7 @@
       </nav>
       <div id="feedback">
         <div id="call"></div>
-        <div id="response"></div>
+        <div id="response"><span></span><strong hidden>Parry · Mend</strong></div>
         <div id="timing"><i></i></div>
       </div>
       <section id="enemy">
@@ -71,18 +72,22 @@
           <div class="meter"><i id="boss-hp"></i></div>
           <svg viewBox="0 0 74 40"><use href="#end" /></svg>
         </div>
-        <div id="posture"><i></i></div>
+        <div id="pressure">
+          <span>Posture</span>
+          <div id="posture"><i></i></div>
+          <span>0%</span>
+        </div>
       </section>
       <div id="legend">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
         <span><em class="mouse left"></em> Slash</span>
-        <span><em class="mouse right"></em> Parry</span>
+        <span id="guard"><em class="mouse right"></em> Parry</span>
         <span><kbd>Shift</kbd> Dodge</span>
         <span><kbd>Q</kbd><small>/</small><kbd>E</kbd> Keris Spirit</span>
       </div>
       <div id="touch">
         <div id="stick"><i></i></div>
-        <button data-move="parry">Parry</button><button data-move="roll">Dodge</button>
+        <button data-move="parry">Parry<small hidden>Mend</small></button><button data-move="roll">Dodge</button>
         <button data-move="ultimate">Spirit</button><button data-move="slash">Slash</button>
       </div>
     </main>
@@ -96,10 +101,11 @@
         <button id="restart">Restart duel</button>
       </div>
     </section>
-    <div id="loading">
+    <div id="loading" role="status">
       <img src="/keris.svg" width="88" height="88" alt="" />
       <div>Taming Sari</div>
       <small>Cinder of Ledang</small>
+      <button id="retry" hidden>Reload game</button>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
